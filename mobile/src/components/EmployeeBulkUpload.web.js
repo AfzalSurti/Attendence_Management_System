@@ -3,6 +3,7 @@ import {
   View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Alert,
 } from 'react-native';
 import { bulkImportEmployeesAPI } from '../services/api';
+import { getApiErrorMessage } from '../utils/apiError';
 
 const TEMPLATE_URL = '/employee_upload_template.csv';
 
@@ -49,13 +50,13 @@ export default function EmployeeBulkUpload({ onComplete, adminId, requiresAdminS
         `Employees created: ${employees_created}`,
         `Assignments created: ${assignments_created}`,
         rows_skipped ? `Rows skipped: ${rows_skipped}` : null,
-        errors?.length ? `Issues: ${errors.slice(0, 3).join('; ')}` : null,
+        errors?.length ? `Issues:\n${errors.slice(0, 5).join('\n')}` : null,
       ].filter(Boolean).join('\n');
 
-      Alert.alert('Upload complete', summary);
+      Alert.alert(rows_skipped ? 'Upload finished with issues' : 'Upload complete', summary);
       onComplete?.();
     } catch (err) {
-      Alert.alert('Upload failed', err.response?.data?.detail || 'Could not import file');
+      Alert.alert('Upload failed', getApiErrorMessage(err, 'Could not import file'));
     } finally {
       setUploading(false);
     }
@@ -66,6 +67,7 @@ export default function EmployeeBulkUpload({ onComplete, adminId, requiresAdminS
       <Text style={styles.title}>Bulk Upload (Excel / CSV)</Text>
       <Text style={styles.hint}>
         Columns: Project Name, Project Number, User Name, Mobile Number, Password.
+        Each employee needs a unique mobile number, as it is their login ID.
         Existing projects and employees are reused; missing assignments are added.
       </Text>
       {requiresAdminSelection && !adminId && (
@@ -91,7 +93,7 @@ export default function EmployeeBulkUpload({ onComplete, adminId, requiresAdminS
       <input
         ref={fileInputRef}
         type="file"
-        accept=".csv,.xlsx,.xls"
+        accept=".csv,.xlsx"
         style={{ display: 'none' }}
         onChange={handleFileChange}
       />

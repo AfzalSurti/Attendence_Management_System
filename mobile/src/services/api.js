@@ -57,7 +57,7 @@ export const bulkImportEmployeesAPI = (formData, adminId) =>
   api.post('/employees/bulk-import', formData, {
     params: adminId ? { admin_id: adminId } : undefined,
     headers: { 'Content-Type': 'multipart/form-data' },
-    timeout: 120000,
+    timeout: 300000,
   });
 export const getAllProjectsAPI = (params) => api.get('/projects/', { params });
 export const getProjectDetailsAPI = (id) => api.get(`/projects/${id}`);

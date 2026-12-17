@@ -178,7 +178,7 @@ def get_all_employees(
 
 
 @router.post("/bulk-import", response_model=BulkImportResponse)
-async def bulk_import_employees(
+def bulk_import_employees(
     file: UploadFile = File(...),
     admin_id: Optional[int] = Query(None),
     db: Session = Depends(get_db),
@@ -187,7 +187,7 @@ async def bulk_import_employees(
     if not file.filename:
         raise HTTPException(status_code=400, detail="No file uploaded")
 
-    content = await file.read()
+    content = file.file.read()
     if not content:
         raise HTTPException(status_code=400, detail="Uploaded file is empty")
 

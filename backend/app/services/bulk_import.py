@@ -10,6 +10,10 @@ from app.models.employee import Employee, RoleEnum
 from app.models.project import EmployeeProject, Project
 from app.utils.auth import hash_password
 
+# Hashing hundreds of passwords at the default cost outlasts the request on the
+# small production server; 10 is still an accepted bcrypt minimum.
+BULK_HASH_ROUNDS = 10
+
 HEADER_ALIASES = {
     "project name": "project_name",
     "project number": "project_number",
@@ -22,7 +26,14 @@ HEADER_ALIASES = {
 def _clean(value: Any) -> str:
     if value is None:
         return ""
+    # Excel stores numbers as floats; "9876543210.0" would gain a digit.
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
     return str(value).strip()
+
+
+def _name_key(value: str) -> str:
+    return " ".join(value.split()).casefold()
 
 
 def _normalize_mobile(value: str) -> str:
@@ -59,7 +70,11 @@ def parse_upload_file(filename: str, content: bytes) -> list[dict[str, str]]:
 
 
 def _parse_csv(content: bytes) -> list[dict[str, str]]:
-    text = content.decode("utf-8-sig")
+    try:
+        text = content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        # Excel's plain "CSV" format on Windows is not UTF-8.
+        text = content.decode("cp1252", errors="replace")
     reader = csv.reader(io.StringIO(text))
     rows = list(reader)
     if not rows:
@@ -116,8 +131,12 @@ def import_employee_rows(
     rows_skipped = 0
     errors: list[str] = []
 
-    project_cache: dict[str, Project] = {}
-    employee_cache: dict[str, Employee] = {}
+    # Load everything up front: one query per row is too slow on a remote database.
+    projects = {p.project_number.strip(): p for p in db.query(Project).all()}
+    employees = {e.mobile_number: e for e in db.query(Employee).all()}
+    assignments = {
+        (a.employee_id, a.project_id) for a in db.query(EmployeeProject).all()
+    }
 
     for line_no, row in enumerate(rows, start=2):
         project_name = row.get("project_name", "").strip()
@@ -130,82 +149,66 @@ def import_employee_rows(
             rows_skipped += 1
             continue
 
+        employee = employees.get(mobile_number)
+        error = None
         if not project_number or not project_name:
-            errors.append(f"Row {line_no}: project name and project number are required.")
-            rows_skipped += 1
-            continue
-        if not user_name or not mobile_number:
-            errors.append(f"Row {line_no}: user name and mobile number are required.")
-            rows_skipped += 1
-            continue
-        if not re.fullmatch(r"\d{10}", mobile_number):
-            errors.append(f"Row {line_no}: mobile number must be 10 digits ({mobile_number}).")
-            rows_skipped += 1
-            continue
-        if len(password) < 6:
-            errors.append(f"Row {line_no}: password must be at least 6 characters.")
+            error = "project name and project number are required."
+        elif not user_name or not mobile_number:
+            error = "user name and mobile number are required."
+        elif not re.fullmatch(r"\d{10}", mobile_number):
+            error = f"mobile number must be 10 digits ({mobile_number})."
+        elif employee and employee.role != RoleEnum.employee:
+            error = f"mobile number {mobile_number} belongs to an admin account."
+        elif employee and _name_key(employee.name) != _name_key(user_name):
+            # The mobile number is the login ID, so two people cannot share one.
+            error = (
+                f"{user_name} was not added because mobile number {mobile_number} "
+                f"is already used by {employee.name}. Each employee needs a unique number."
+            )
+        elif not employee and len(password) < 6:
+            error = "password must be at least 6 characters."
+
+        if error:
+            errors.append(f"Row {line_no}: {error}")
             rows_skipped += 1
             continue
 
         try:
+            project = projects.get(project_number)
+            new_project = project is None
+            new_employee = employee is None
             with db.begin_nested():
-                project = project_cache.get(project_number)
-                if not project:
-                    project = (
-                        db.query(Project)
-                        .filter(Project.project_number == project_number)
-                        .first()
+                if new_project:
+                    project = Project(
+                        project_number=project_number,
+                        project_name=project_name,
+                        owner_admin_id=owner_admin_id,
                     )
-                    if not project:
-                        project = Project(
-                            project_number=project_number,
-                            project_name=project_name,
-                            owner_admin_id=owner_admin_id,
-                        )
-                        db.add(project)
-                        db.flush()
-                        projects_created += 1
-                    project_cache[project_number] = project
+                    db.add(project)
+                if new_employee:
+                    employee = Employee(
+                        name=user_name,
+                        mobile_number=mobile_number,
+                        password_hash=hash_password(password, rounds=BULK_HASH_ROUNDS),
+                        role=RoleEnum.employee,
+                        owner_admin_id=owner_admin_id,
+                    )
+                    db.add(employee)
+                if new_project or new_employee:
+                    db.flush()
 
-                employee = employee_cache.get(mobile_number)
-                if not employee:
-                    employee = (
-                        db.query(Employee)
-                        .filter(Employee.mobile_number == mobile_number)
-                        .first()
-                    )
-                    if not employee:
-                        employee = Employee(
-                            name=user_name,
-                            mobile_number=mobile_number,
-                            password_hash=hash_password(password),
-                            role=RoleEnum.employee,
-                            owner_admin_id=owner_admin_id,
-                        )
-                        db.add(employee)
-                        db.flush()
-                        employees_created += 1
-                    elif employee.name != user_name:
-                        employee.name = user_name
-                    employee_cache[mobile_number] = employee
+                link = (employee.id, project.id)
+                new_assignment = link not in assignments
+                if new_assignment:
+                    db.add(EmployeeProject(employee_id=link[0], project_id=link[1]))
 
-                existing_assignment = (
-                    db.query(EmployeeProject)
-                    .filter(
-                        EmployeeProject.employee_id == employee.id,
-                        EmployeeProject.project_id == project.id,
-                    )
-                    .first()
-                )
-                if not existing_assignment:
-                    db.add(
-                        EmployeeProject(
-                            employee_id=employee.id,
-                            project_id=project.id,
-                        )
-                    )
-                    assignments_created += 1
-
+            # Record results only once the row has been saved.
+            projects[project_number] = project
+            employees[mobile_number] = employee
+            assignments.add(link)
+            projects_created += new_project
+            employees_created += new_employee
+            assignments_created += new_assignment
             rows_processed += 1
         except Exception as exc:
             errors.append(f"Row {line_no}: {exc}")
