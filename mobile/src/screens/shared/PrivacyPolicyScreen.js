@@ -5,7 +5,7 @@ import { isWeb } from '../../utils/platform';
 export const PRIVACY_POLICY_PATH = '/privacy-policy';
 
 // Edit these two values before publishing.
-const CONTACT_EMAIL = 'privacy@example.com';
+const CONTACT_EMAIL = 'info@geogroup.in';
 const LAST_UPDATED = '23 December 2026';
 const ORGANISATION = 'Geo Designs & Research (GDRPL)';
 
