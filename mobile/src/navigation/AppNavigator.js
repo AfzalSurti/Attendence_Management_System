@@ -4,7 +4,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { getUser, clearStorage } from '../utils/storage';
 import { wakeServer } from '../utils/wakeServer';
-import { isEmployeeWebBlocked } from '../utils/platform';
+import { isWeb, isEmployeeWebBlocked } from '../utils/platform';
 import GeoLoader from '../components/GeoLoader';
 import WebShell from '../components/WebShell';
 
@@ -31,8 +31,15 @@ import AdminEmployeeReportScreen from '../screens/admin/AdminEmployeeReportScree
 import AdminProjectsScreen from '../screens/admin/AdminProjectsScreen';
 import HolidayScreen from '../screens/admin/HolidayScreen';
 import TodayAttendanceScreen from '../screens/shared/TodayAttendanceScreen';
+import PrivacyPolicyScreen, { PRIVACY_POLICY_PATH } from '../screens/shared/PrivacyPolicyScreen';
 
 const Stack = createNativeStackNavigator();
+
+const isPrivacyPolicyUrl = () => {
+  if (!isWeb || typeof window === 'undefined') return false;
+  const path = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+  return path === PRIVACY_POLICY_PATH || path === '/privacy';
+};
 
 const resolveInitialRoute = async () => {
   const user = await getUser();
@@ -54,6 +61,12 @@ export default function AppNavigator() {
     let mounted = true;
 
     const bootstrap = async () => {
+      // Public page: no server or login needed.
+      if (isPrivacyPolicyUrl()) {
+        setInitialRoute('PrivacyPolicy');
+        return;
+      }
+
       const started = Date.now();
 
       setLoadingMessage('Waking up server...');
@@ -90,6 +103,7 @@ export default function AppNavigator() {
           >
             {/* Auth */}
             <Stack.Screen name="Login" component={LoginScreen} />
+            <Stack.Screen name="PrivacyPolicy" component={PrivacyPolicyScreen} />
 
             {/* Employee — mobile only */}
             <Stack.Screen name="Dashboard" component={DashboardScreen} />

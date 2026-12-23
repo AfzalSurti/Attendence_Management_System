@@ -153,6 +153,13 @@ export default function LoginScreen({ navigation }) {
             : <Text style={styles.buttonText}>Login</Text>
           }
         </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.privacyLink}
+          onPress={() => navigation.navigate('PrivacyPolicy')}
+        >
+          <Text style={styles.privacyLinkText}>Privacy Policy</Text>
+        </TouchableOpacity>
       </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -249,5 +256,14 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 16,
     fontWeight: 'bold',
+  },
+  privacyLink: {
+    marginTop: 18,
+    alignSelf: 'center',
+  },
+  privacyLinkText: {
+    color: '#5c6bc0',
+    fontSize: 13,
+    textDecorationLine: 'underline',
   },
 });
